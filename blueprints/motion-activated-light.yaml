@@ -108,6 +108,13 @@ blueprint:
           max: 60
           unit_of_measurement: minutes
       default: 5
+    disable_entity:
+      name: "Disable switch (optional)"
+      description: "An input_boolean helper (e.g. 'Baby sleeping'). While it is ON, motion will NOT turn on the light. Leave empty to always run."
+      default: ""
+      selector:
+        entity:
+          domain: input_boolean
 # If motion is detected within the delay,
 # we restart the script.
 mode: restart
@@ -128,6 +135,7 @@ variables:
   disable_sun_handling: !input no_sunset_handling
   skip_light_on: !input skip_if_light_is_on
   target_lights: !input light_target
+  disable_switch: !input disable_entity
   force_skip: >
     {{ skip_light_on and
         (expand(
@@ -161,6 +169,8 @@ variables:
 condition:
   - condition: and
     conditions:
+        - condition: template
+          value_template: "{{ disable_switch in [none, ''] or not is_state(disable_switch, 'on') }}"
         - condition: template
           value_template: "{{ not force_skip }}"
         - condition: or
