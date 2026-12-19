@@ -1,0 +1,110 @@
+blueprint:
+  name: IKEA RODRET - light controller
+  description: >-
+    Click up/down steps the lights 10% brighter/dimmer. Hold up turns them on
+    (at the night brightness while the night-mode entity is on). Hold down turns
+    the lights and any extra entities off. Triggers on the remote's Zigbee2MQTT
+    action event entity.
+  domain: automation
+  source_url: https://github.com/lcollins/homeassistant-blueprints/blob/main/blueprints/ikea-rodret-light-controller.yaml
+  author: lcollins
+  input:
+    remote_event:
+      name: Remote action event entity
+      selector:
+        entity:
+          filter:
+            - domain: event
+    lights:
+      name: Lights
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    off_extra:
+      name: Also turn off on hold down (optional)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    night_mode:
+      name: Night-mode entity (optional)
+      description: While this entity is on, hold up uses the night brightness.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain:
+                - input_boolean
+                - switch
+                - binary_sensor
+    day_pct:
+      name: Brightness
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    night_pct:
+      name: Night brightness
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+mode: queued
+max: 10
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input remote_event
+    not_from: unavailable
+    not_to: unavailable
+variables:
+  lights_v: !input lights
+  off_extra_v: !input off_extra
+  night_entity: !input night_mode
+  day: !input day_pct
+  night: !input night_pct
+  button: "{{ trigger.to_state.attributes.event_type | default('') }}"
+  pct: "{{ night if (night_entity not in ['', none] and is_state(night_entity, 'on')) else day }}"
+actions:
+  - choose:
+      - conditions: "{{ button == 'on' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights_v }}"
+            data:
+              brightness_step_pct: 10
+      - conditions: "{{ button == 'off' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights_v }}"
+            data:
+              brightness_step_pct: -10
+      - conditions: "{{ button == 'brightness_move_up' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights_v }}"
+            data:
+              brightness_pct: "{{ pct }}"
+      - conditions: "{{ button == 'brightness_move_down' }}"
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: "{{ lights_v }}"
+          - if: "{{ off_extra_v | length > 0 }}"
+            then:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: "{{ off_extra_v }}"
