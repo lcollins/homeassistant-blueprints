@@ -5,7 +5,7 @@ blueprint:
     group A on, hold down turns it off. Left/right arrows control group B the
     same way (click right/left = brighter/dimmer, hold right = on, hold left =
     off). Extra entities follow group A on/off; extra lights also follow its
-    dimming. Triggers on the remote's Zigbee2MQTT action event entity.
+    dimming. Optionally, hold up activates a scene instead. Triggers on the remote's Zigbee2MQTT action event entity.
   domain: automation
   source_url: https://github.com/lcollins/homeassistant-blueprints/blob/main/blueprints/ikea-styrbar-dual-controller.yaml
   author: lcollins
@@ -41,6 +41,14 @@ blueprint:
           min: 1
           max: 100
           unit_of_measurement: "%"
+    a_scene:
+      name: Group A scene on hold up (optional)
+      description: If set, hold up activates this scene instead of turning group A on at a fixed brightness.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: scene
     b_lights:
       name: Group B lights (arrow buttons)
       default: []
@@ -71,6 +79,7 @@ variables:
   a_dim: "{{ a + (a_extra_v | select('match', 'light\\.') | list) }}"
   a_all: "{{ a + a_extra_v }}"
   a_pct_v: !input a_pct
+  a_scene_v: !input a_scene
   b: !input b_lights
   b_pct_v: !input b_pct
   button: "{{ trigger.to_state.attributes.event_type | default('') }}"
@@ -90,6 +99,11 @@ actions:
               entity_id: "{{ a_dim }}"
             data:
               brightness_step_pct: -10
+      - conditions: "{{ button == 'brightness_move_up' and a_scene_v not in ['', none] }}"
+        sequence:
+          - action: scene.turn_on
+            target:
+              entity_id: "{{ a_scene_v }}"
       - conditions: "{{ button == 'brightness_move_up' }}"
         sequence:
           - action: light.turn_on
