@@ -1,0 +1,135 @@
+blueprint:
+  name: IKEA STYRBAR - dual light controller
+  description: >-
+    Up/down buttons control group A: click steps brightness 10%, hold up turns
+    group A on, hold down turns it off. Left/right arrows control group B the
+    same way (click right/left = brighter/dimmer, hold right = on, hold left =
+    off). Extra entities follow group A on/off; extra lights also follow its
+    dimming. Triggers on the remote's Zigbee2MQTT action event entity.
+  domain: automation
+  source_url: https://github.com/lcollins/homeassistant-blueprints/blob/main/blueprints/ikea-styrbar-dual-controller.yaml
+  author: lcollins
+  input:
+    remote_event:
+      name: Remote action event entity
+      selector:
+        entity:
+          filter:
+            - domain: event
+    a_lights:
+      name: Group A lights (up/down buttons)
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    a_extra:
+      name: Group A extra lights/switches (optional)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    a_pct:
+      name: Group A brightness on hold up
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    b_lights:
+      name: Group B lights (arrow buttons)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    b_pct:
+      name: Group B brightness on hold right
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+mode: queued
+max: 10
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input remote_event
+    not_from: unavailable
+    not_to: unavailable
+variables:
+  a: !input a_lights
+  a_extra_v: !input a_extra
+  a_dim: "{{ a + (a_extra_v | select('match', 'light\\.') | list) }}"
+  a_all: "{{ a + a_extra_v }}"
+  a_pct_v: !input a_pct
+  b: !input b_lights
+  b_pct_v: !input b_pct
+  button: "{{ trigger.to_state.attributes.event_type | default('') }}"
+actions:
+  - choose:
+      - conditions: "{{ button == 'on' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ a_dim }}"
+            data:
+              brightness_step_pct: 10
+      - conditions: "{{ button == 'off' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ a_dim }}"
+            data:
+              brightness_step_pct: -10
+      - conditions: "{{ button == 'brightness_move_up' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ a }}"
+            data:
+              brightness_pct: "{{ a_pct_v }}"
+          - if: "{{ a_extra_v | length > 0 }}"
+            then:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: "{{ a_extra_v }}"
+      - conditions: "{{ button == 'brightness_move_down' }}"
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ a_all }}"
+      - conditions: "{{ button == 'arrow_right_click' and b | length > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ b }}"
+            data:
+              brightness_step_pct: 10
+      - conditions: "{{ button == 'arrow_left_click' and b | length > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ b }}"
+            data:
+              brightness_step_pct: -10
+      - conditions: "{{ button == 'arrow_right_hold' and b | length > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ b }}"
+            data:
+              brightness_pct: "{{ b_pct_v }}"
+      - conditions: "{{ button == 'arrow_left_hold' and b | length > 0 }}"
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: "{{ b }}"

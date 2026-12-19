@@ -1,0 +1,117 @@
+blueprint:
+  name: IKEA TRADFRI 5-button remote - dual light controller
+  description: >-
+    Centre button toggles the centre lights; brightness up/down click steps
+    them 10%. Left/right arrows control the arrow lights: click right/left =
+    brighter/dimmer, hold right = on, hold left = off. Triggers on the remote's
+    Zigbee2MQTT action event entity.
+  domain: automation
+  source_url: https://github.com/lcollins/homeassistant-blueprints/blob/main/blueprints/ikea-tradfri-5button-controller.yaml
+  author: lcollins
+  input:
+    remote_event:
+      name: Remote action event entity
+      selector:
+        entity:
+          filter:
+            - domain: event
+    centre_lights:
+      name: Centre/up/down lights
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    centre_pct:
+      name: Centre lights brightness when toggled on
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    arrow_lights:
+      name: Arrow lights (optional)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    arrow_pct:
+      name: Arrow lights brightness on hold right
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+mode: queued
+max: 10
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input remote_event
+    not_from: unavailable
+    not_to: unavailable
+variables:
+  c: !input centre_lights
+  c_pct: !input centre_pct
+  ar: !input arrow_lights
+  ar_pct: !input arrow_pct
+  button: "{{ trigger.to_state.attributes.event_type | default('') }}"
+actions:
+  - choose:
+      - conditions: "{{ button == 'toggle' }}"
+        sequence:
+          - if: "{{ c | select('is_state', 'on') | list | length > 0 }}"
+            then:
+              - action: light.turn_off
+                target:
+                  entity_id: "{{ c }}"
+            else:
+              - action: light.turn_on
+                target:
+                  entity_id: "{{ c }}"
+                data:
+                  brightness_pct: "{{ c_pct }}"
+      - conditions: "{{ button == 'brightness_up_click' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ c }}"
+            data:
+              brightness_step_pct: 10
+      - conditions: "{{ button == 'brightness_down_click' }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ c }}"
+            data:
+              brightness_step_pct: -10
+      - conditions: "{{ button == 'arrow_right_click' and ar | length > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ ar }}"
+            data:
+              brightness_step_pct: 10
+      - conditions: "{{ button == 'arrow_left_click' and ar | length > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ ar }}"
+            data:
+              brightness_step_pct: -10
+      - conditions: "{{ button == 'arrow_right_hold' and ar | length > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ ar }}"
+            data:
+              brightness_pct: "{{ ar_pct }}"
+      - conditions: "{{ button == 'arrow_left_hold' and ar | length > 0 }}"
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: "{{ ar }}"

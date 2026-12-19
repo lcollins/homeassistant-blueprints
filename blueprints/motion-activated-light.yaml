@@ -1,27 +1,31 @@
 # Adapted from https://github.com/giannisigalotti/HomeAssistant/blob/main/blueprints/motion-activated-light.yaml
 blueprint:
-  name: "Motion-activated Light enhanced"
-  description: "Turn on a light when a movement occurs"
+  name: Motion-activated Light enhanced
+  description: >-
+    Turn on a light when movement occurs and off again after a wait once
+    movement stops. Optional day/night window, weather handling, disable
+    switch, and a night-mode entity that switches to a lower brightness.
   domain: automation
   source_url: https://github.com/lcollins/homeassistant-blueprints/blob/main/blueprints/motion-activated-light.yaml
   input:
     motion_entity:
-      name: "Motion sensor"
+      name: Motion sensor
       selector:
         entity:
-          domain: binary_sensor
-          device_class:
-            - motion
-            - occupancy
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - motion
+                - occupancy
     light_target:
       name: Light
       selector:
         target:
           entity:
-            domain: light
+            - domain: light
     no_motion_wait:
-      name: "Wait time"
-      description: "The time to wait before turning off the light after no movement is detected."
+      name: Wait time
+      description: The time to wait before turning off the light after no movement is detected.
       default: 120
       selector:
         number:
@@ -30,101 +34,107 @@ blueprint:
           unit_of_measurement: seconds
     skip_if_light_is_on:
       name: Do not execute if the light is already on (prevent auto-turn-off if the light was turned on manually).
-      selector:
-        boolean:
       default: false
+      selector:
+        boolean: {}
     no_sunset_handling:
-      name: "Disable day/night management?"
-      description: "When you turn this option to off, you can define how many hour before sunset and after sunshine the automation turn on the light"
-      selector:
-        boolean:
+      name: Disable day/night management?
+      description: When this is off, you can define how many hours before sunset and after sunrise the automation turns on the light.
       default: false
+      selector:
+        boolean: {}
     weather_handling:
-      name: "Enable meteo managment?"
-      description: "Does it also take weather into account to enable/disable motion sensors (use the time range only when it's sunny and disable otherwise)?"
-      selector:
-        boolean:
+      name: Enable weather management?
+      description: Also take the weather into account (use the time range only when it's sunny and run all day otherwise).
       default: false
+      selector:
+        boolean: {}
     weather_entity:
-      name: "Weather status sensor"
-      description: "This sensor is used only with the Meteo managment option to determine if the weather is sunny or not (useful if you are in a room usually dark in case of bad weather condition"
+      name: Weather entity
+      description: Only used with weather management on.
+      default: weather.home
       selector:
         entity:
-          domain:
-            - weather
-          multiple: false
-      default: "weather.home"
+          filter:
+            - domain: weather
     sunset_start_hh:
-      name: "Pre-sunset hours activation"
-      description: "How many hours before sunset does the management activate (negative numbers indicate a delay)?"
+      name: Pre-sunset hours activation
+      default: 0
       selector:
         number:
           min: 0
           max: 12
           unit_of_measurement: hours
-      default: 0
     sunset_start_mm:
-      name: "Pre-sunset minutes activation"
-      description: "How many minutes before sunset does the management activate (negative numbers indicate a delay)?"
+      name: Pre-sunset minutes activation
+      default: 0
       selector:
         number:
           min: 0
           max: 59
           unit_of_measurement: minutes
-      default: 0
     sunrise_start_hh:
-      name: "Post-sunrise hours activation"
-      description: "How many hours after sunrise does the management deactivate (negative numbers indicate an advance)?"
+      name: Post-sunrise hours activation
+      default: 0
       selector:
         number:
           min: 0
           max: 12
           unit_of_measurement: hours
-      default: 0
     sunrise_start_mm:
-      name: "Post-sunrise minutes activation"
-      description: "How many minutes after sunrise does the management deactivate (negative numbers indicate an advance)?"
+      name: Post-sunrise minutes activation
+      default: 0
       selector:
         number:
           min: 0
           max: 59
           unit_of_measurement: minutes
-      default: 0
     brightness_pct:
-      name: "Brightness (percentage)"
-      description: "Light Brightness"
+      name: Brightness (percentage)
+      default: 100
       selector:
         number:
           min: 10
           max: 100
-          unit_of_measurement: percentage
-      default: 100
+          unit_of_measurement: "%"
+    night_mode:
+      name: Night-mode entity (optional)
+      description: While this entity is on, the night brightness is used instead.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain:
+                - input_boolean
+                - switch
+                - binary_sensor
+    night_brightness_pct:
+      name: Night brightness (percentage)
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
     timeout:
-      name: "Deactivation timeout?"
+      name: Deactivation timeout?
       description: "Maximum minutes to wait for motion to stop before starting the wait time anyway (0 or -1 for no timeout: always wait for motion to stop)"
+      default: 5
       selector:
         number:
           min: -1
           max: 60
           unit_of_measurement: minutes
-      default: 5
     disable_entity:
-      name: "Disable switch (optional)"
-      description: "An input_boolean helper (e.g. 'Baby sleeping'). While it is ON, motion will NOT turn on the light. Leave empty to always run."
+      name: Disable switch (optional)
+      description: An input_boolean helper (e.g. 'Baby sleeping'). While it is ON, motion will NOT turn on the light. Leave empty to always run.
       default: ""
       selector:
         entity:
-          domain: input_boolean
-# If motion is detected within the delay,
-# we restart the script.
+          filter:
+            - domain: input_boolean
 mode: restart
 max_exceeded: silent
-
-trigger:
-  platform: state
-  entity_id: !input motion_entity
-  from: "off"
-  to: "on"
 variables:
   dusk_start_hour: !input sunset_start_hh
   dusk_start_minute: !input sunset_start_mm
@@ -136,76 +146,73 @@ variables:
   skip_light_on: !input skip_if_light_is_on
   target_lights: !input light_target
   disable_switch: !input disable_entity
-  force_skip: >
+  night_entity: !input night_mode
+  day_bright: !input brightness_pct
+  night_bright: !input night_brightness_pct
+  bright: "{{ night_bright if (night_entity not in ['', none] and is_state(night_entity, 'on')) else day_bright }}"
+  force_skip: >-
     {{ skip_light_on and
-        (expand(
-                  (([] if target_lights.device_id is undefined
-                  else target_lights.device_id | device_entities
-                  if target_lights.device_id is string
-                  else target_lights.device_id | map('device_entities') | sum(start=[]) )
-                  +
-                  ([] if target_lights.entity_id is undefined
-                  else [target_lights.entity_id]
-                  if target_lights.entity_id is string
-                  else target_lights.entity_id ))
-                 | select('search', '^light\.') | list
-              ) | selectattr('state', 'eq', 'on') | list | length  > 0)
-    }}
-  sun_rising: >
-    {% if (states.sun.sun.state == "above_horizon") %}
-        {{ states.sun.sun.last_changed }}
-    {%- else -%}
-        {{ states.sun.sun.attributes.next_rising }}
-    {%- endif %}
-  sun_dusk: >
-    {% if (states.sun.sun.state == "above_horizon") %}
-        {{ states.sun.sun.attributes.next_dusk }}
-    {%- else -%}
-        {{ states.sun.sun.last_changed }}
-    {%- endif %}
+       (expand(
+          (([] if target_lights.device_id is undefined
+            else target_lights.device_id | device_entities
+            if target_lights.device_id is string
+            else target_lights.device_id | map('device_entities') | sum(start=[]))
+          +
+          ([] if target_lights.entity_id is undefined
+            else [target_lights.entity_id]
+            if target_lights.entity_id is string
+            else target_lights.entity_id))
+          | select('search', '^light\\.') | list
+       ) | selectattr('state', 'eq', 'on') | list | length > 0) }}
+  sun_rising: >-
+    {% if states.sun.sun.state == "above_horizon" %}{{ states.sun.sun.last_changed }}{%- else -%}{{ states.sun.sun.attributes.next_rising }}{%- endif %}
+  sun_dusk: >-
+    {% if states.sun.sun.state == "above_horizon" %}{{ states.sun.sun.attributes.next_dusk }}{%- else -%}{{ states.sun.sun.last_changed }}{%- endif %}
   weather_sensor: !input weather_entity
-  no_sunny_weather: >
-    {{ states(weather_sensor) != 'sunny' and use_weather }}
-condition:
-  - condition: and
+  no_sunny_weather: "{{ states(weather_sensor) != 'sunny' and use_weather }}"
+triggers:
+  - trigger: state
+    entity_id: !input motion_entity
+    from: "off"
+    to: "on"
+conditions:
+  - condition: template
+    value_template: "{{ disable_switch in [none, ''] or not is_state(disable_switch, 'on') }}"
+  - condition: template
+    value_template: "{{ not force_skip }}"
+  - condition: or
     conditions:
-        - condition: template
-          value_template: "{{ disable_switch in [none, ''] or not is_state(disable_switch, 'on') }}"
-        - condition: template
-          value_template: "{{ not force_skip }}"
-        - condition: or
-          conditions:
-              - condition: template
-                value_template: "{{ disable_sun_handling }}"
-              - condition: template
-                value_template: "{{ no_sunny_weather }}"
-              - condition: and
-                conditions:
-                  -  "{{ as_timestamp(now()) >= ((as_timestamp(sun_dusk) - dusk_start_hour*3600 - dusk_start_minute*60) )}}"
-                  -  "{{ as_timestamp(now()) < ((as_timestamp(sun_rising) + rising_start_hour*3600 + rising_start_minute*60) )}}"
-action:
-  - service: light.turn_on
+      - condition: template
+        value_template: "{{ disable_sun_handling }}"
+      - condition: template
+        value_template: "{{ no_sunny_weather }}"
+      - condition: and
+        conditions:
+          - "{{ as_timestamp(now()) >= (as_timestamp(sun_dusk) - dusk_start_hour*3600 - dusk_start_minute*60) }}"
+          - "{{ as_timestamp(now()) < (as_timestamp(sun_rising) + rising_start_hour*3600 + rising_start_minute*60) }}"
+actions:
+  - action: light.turn_on
     target: !input light_target
     data:
-      brightness_pct: !input brightness_pct
+      brightness_pct: "{{ bright }}"
   - choose:
       - conditions:
           - condition: template
             value_template: "{{ timeout_minutes | int(0) > 0 }}"
         sequence:
           - wait_for_trigger:
-              platform: state
-              entity_id: !input motion_entity
-              from: "on"
-              to: "off"
+              - trigger: state
+                entity_id: !input motion_entity
+                from: "on"
+                to: "off"
             timeout:
               minutes: "{{ timeout_minutes | int }}"
     default:
       - wait_for_trigger:
-          platform: state
-          entity_id: !input motion_entity
-          from: "on"
-          to: "off"
+          - trigger: state
+            entity_id: !input motion_entity
+            from: "on"
+            to: "off"
   - delay: !input no_motion_wait
-  - service: light.turn_off
+  - action: light.turn_off
     target: !input light_target

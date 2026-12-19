@@ -1,0 +1,44 @@
+blueprint:
+  name: Reload integration when unavailable
+  description: >-
+    Reloads an integration when a watchdog entity from it has been unavailable
+    for a set time, and retries every 30 minutes while it stays unavailable.
+  domain: automation
+  source_url: https://github.com/lcollins/homeassistant-blueprints/blob/main/blueprints/reload-integration-when-unavailable.yaml
+  author: lcollins
+  input:
+    watch_entity:
+      name: Watchdog entity
+      description: An entity from the integration that goes unavailable when it breaks.
+      selector:
+        entity: {}
+    config_entry:
+      name: Integration to reload
+      selector:
+        config_entry: {}
+    minutes:
+      name: Minutes unavailable before reloading
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input watch_entity
+    to: unavailable
+    for:
+      minutes: !input minutes
+  - trigger: time_pattern
+    minutes: /30
+conditions:
+  - condition: state
+    entity_id: !input watch_entity
+    state: unavailable
+actions:
+  - action: homeassistant.reload_config_entry
+    data:
+      entry_id: !input config_entry
