@@ -134,7 +134,6 @@ blueprint:
           filter:
             - domain: input_boolean
 mode: restart
-max_exceeded: silent
 variables:
   dusk_start_hour: !input sunset_start_hh
   dusk_start_minute: !input sunset_start_mm
